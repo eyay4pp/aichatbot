@@ -23,6 +23,26 @@ class LlamaApiService {
     }
   }
 
+  /// Automatically scans local Wi-Fi subnet for Realme phone running llama-server
+  Future<String?> autoDiscoverRealmeIp(int port) async {
+    final subnets = ['192.168.1', '192.168.0', '192.168.43', '10.0.0'];
+    final commonIps = [1, 2, 45, 100, 101, 102, 103, 104, 105, 106, 110, 150, 199, 56];
+
+    for (final subnet in subnets) {
+      for (final i in commonIps) {
+        final ip = '$subnet.$i';
+        try {
+          final url = Uri.parse('http://$ip:$port/health');
+          final response = await http.get(url).timeout(const Duration(milliseconds: 350));
+          if (response.statusCode == 200) {
+            return ip;
+          }
+        } catch (_) {}
+      }
+    }
+    return null;
+  }
+
   /// Trims history to fit sliding-window context limit (~8 recent messages, ~4200 chars max)
   List<Map<String, dynamic>> _prepareMessages(List<ChatMessage> history, String systemPrompt) {
     final trimmedMessages = <Map<String, dynamic>>[];
@@ -71,6 +91,7 @@ class LlamaApiService {
       'repeat_penalty': settings.repeatPenalty,
       'max_tokens': settings.maxTokens,
       'stream': true,
+      'stop': ['\nYou:', '\nUser:', '\nYOU:', 'You:', 'User:', 'luna:', 'Luna:'],
     });
 
     try {
@@ -169,9 +190,11 @@ class LlamaApiService {
         final message = choices[0]['message'] as Map<String, dynamic>?;
         if (message != null && message.containsKey('content')) {
           return (message['content'] as String? ?? '').trim();
+        } else {
+          return '';
         }
       }
-      throw Exception('Invalid tag extraction response structure');
+      return '';
     } catch (e) {
       rethrow;
     }

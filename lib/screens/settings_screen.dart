@@ -35,6 +35,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late double _repeatPenalty;
 
   bool _isTestingLlama = false;
+  bool _isAutoDiscovering = false;
   String? _llamaTestResult;
   bool? _llamaSuccess;
 
@@ -79,6 +80,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
     super.dispose();
   }
 
+  Future<void> _autoDiscoverRealme() async {
+    setState(() {
+      _isAutoDiscovering = true;
+      _llamaTestResult = 'Scanning local Wi-Fi for Realme phone...';
+      _llamaSuccess = null;
+    });
+
+    final port = int.tryParse(_portController.text.trim()) ?? 8080;
+    final discoveredIp = await _llamaApiService.autoDiscoverRealmeIp(port);
+
+    if (!mounted) return;
+    setState(() {
+      _isAutoDiscovering = false;
+      if (discoveredIp != null) {
+        _hostController.text = discoveredIp;
+        _sdHostController.text = discoveredIp; // Automatically update both Llama and SD hosts!
+        _llamaSuccess = true;
+        _llamaTestResult = 'Auto-discovered Realme AI at $discoveredIp (Applied to both Chat & SD)!';
+      } else {
+        _llamaSuccess = false;
+        _llamaTestResult = 'Could not auto-discover Realme phone. Check Wi-Fi & ensure servers are running.';
+      }
+    });
+  }
+
   Future<void> _testLlamaConnection() async {
     setState(() {
       _isTestingLlama = true;
@@ -115,7 +141,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _sdSuccess = success;
       _sdTestResult = success
           ? 'Connected successfully to Automatic1111 / SD-Forge!'
-          : 'Failed to connect to SD WebUI. Ensure API is enabled (--api) and CORS is allowed.';
+          : 'Failed to connect to SD WebUI. Ensure API is enabled (--api) and port 7860 is open.';
     });
   }
 
@@ -149,7 +175,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Backends & Generation Settings'),
+        title: const Text('Settings (Nubia Neo 5 GT ➔ Realme AI)'),
         actions: [
           IconButton(
             icon: const Icon(Icons.save),
@@ -161,15 +187,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16.0),
         children: [
+          // Auto-Discover Banner Card
+          Card(
+            color: Theme.of(context).colorScheme.primaryContainer,
+            child: Padding(
+              padding: const EdgeInsets.all(16.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Testing on Nubia Neo 5 GT?', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                  const SizedBox(height: 4),
+                  const Text('Tap below to automatically scan your Wi-Fi network and apply your Realme phone\'s IP to both Chat & Photo Generation!'),
+                  const SizedBox(height: 12),
+                  ElevatedButton.icon(
+                    onPressed: _isAutoDiscovering ? null : _autoDiscoverRealme,
+                    icon: _isAutoDiscovering
+                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.radar),
+                    label: Text(_isAutoDiscovering ? 'Scanning Wi-Fi...' : 'Auto-Discover Realme AI IP (Chat & SD)'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+
           // 1. Llama.cpp Server Section
           Text(
-            '1. Llama.cpp Text Chat Server',
+            '1. Llama.cpp Text Chat Server (Realme)',
             style: Theme.of(context).textTheme.titleLarge?.copyWith(
                   fontWeight: FontWeight.bold,
                 ),
           ),
           const SizedBox(height: 8),
-          const Text('Endpoint: POST /v1/chat/completions (streaming SSE)'),
+          const Text('No API keys required. Direct LAN connection.'),
           const SizedBox(height: 16),
           Row(
             children: [
@@ -178,8 +229,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 child: TextField(
                   controller: _hostController,
                   decoration: const InputDecoration(
-                    labelText: 'LLM Host IP',
-                    hintText: '192.168.1.45',
+                    labelText: 'Realme IP Address',
+                    hintText: '192.168.1.X',
                     border: OutlineInputBorder(),
                   ),
                 ),
@@ -230,13 +281,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
           // 2. Stable Diffusion Server Section
           Text(
-            '2. Automatic1111 / SD-Forge WebUI',
+            '2. Automatic1111 / SD-Forge (Photo Generation)',
             style: Theme.of(context).textTheme.titleLarge?.copyWith(
                   fontWeight: FontWeight.bold,
                 ),
           ),
           const SizedBox(height: 8),
-          const Text('Endpoint: POST /sdapi/v1/txt2img (Scenario Visualizer)'),
+          const Text('Endpoint: POST /sdapi/v1/txt2img (No API key required)'),
           const SizedBox(height: 16),
           Row(
             children: [
@@ -246,7 +297,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   controller: _sdHostController,
                   decoration: const InputDecoration(
                     labelText: 'SD Host IP',
-                    hintText: '192.168.1.45',
+                    hintText: '192.168.1.X',
                     border: OutlineInputBorder(),
                   ),
                 ),

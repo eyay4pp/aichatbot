@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/ai_character.dart';
 import '../services/character_service.dart';
 import 'character_creation_screen.dart';
+import 'main_navigation_screen.dart';
 
 class CharacterManagerScreen extends StatefulWidget {
   final AiCharacter activeCharacter;
@@ -49,6 +50,7 @@ class _CharacterManagerScreenState extends State<CharacterManagerScreen> {
       await _loadCharacters();
       if (!mounted) return;
       widget.onCharacterSwitched(result);
+      MainNavigationScreen.of(context)?.switchToTab(0);
     }
   }
 
@@ -92,7 +94,12 @@ class _CharacterManagerScreenState extends State<CharacterManagerScreen> {
     if (!mounted) return;
     widget.onCharacterSwitched(character);
     if (!mounted) return;
-    Navigator.of(context).pop();
+    final mainNav = MainNavigationScreen.of(context);
+    if (mainNav != null) {
+      mainNav.switchToTab(0);
+    } else {
+      Navigator.of(context).pop();
+    }
   }
 
   @override

@@ -17,8 +17,20 @@ class ChatMessage {
 
   Map<String, dynamic> toJson() {
     return {
+      'id': id,
       'role': role,
       'content': content,
+      'timestamp': timestamp.toIso8601String(),
     };
+  }
+
+  factory ChatMessage.fromJson(Map<String, dynamic> json) {
+    return ChatMessage(
+      id: json['id'] ?? DateTime.now().millisecondsSinceEpoch.toString(),
+      role: json['role'] ?? 'user',
+      content: json['content'] ?? '',
+      timestamp: json['timestamp'] != null ? DateTime.parse(json['timestamp']) : DateTime.now(),
+      isStreaming: false,
+    );
   }
 }

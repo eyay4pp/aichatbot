@@ -7,19 +7,22 @@ import '../models/chat_settings.dart';
 import '../models/ai_character.dart';
 import '../services/settings_service.dart';
 import '../services/character_service.dart';
+import '../services/chat_history_service.dart';
 import '../services/llama_api_service.dart';
 import '../services/stable_diffusion_api_service.dart';
-import 'settings_screen.dart';
 import 'character_manager_screen.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key});
 
   @override
-  State<ChatScreen> createState() => _ChatScreenState();
+  State<ChatScreen> createState() => ChatScreenState();
+
+  static ChatScreenState? of(BuildContext context) =>
+      context.findAncestorStateOfType<ChatScreenState>();
 }
 
-class _ChatScreenState extends State<ChatScreen> {
+class ChatScreenState extends State<ChatScreen> {
   final List<ChatMessage> _messages = [];
   final TextEditingController _textController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
@@ -29,6 +32,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   final SettingsService _settingsService = SettingsService();
   final CharacterService _characterService = CharacterService();
+  final ChatHistoryService _historyService = ChatHistoryService();
   final LlamaApiService _apiService = LlamaApiService();
   final StableDiffusionApiService _sdApiService = StableDiffusionApiService();
 
@@ -53,18 +57,39 @@ class _ChatScreenState extends State<ChatScreen> {
       _activeCharacter = character;
     });
 
-    if (character != null && _messages.isEmpty) {
-      _messages.add(
-        ChatMessage(
-          id: 'initial_greeting',
-          role: 'assistant',
-          content: character.firstImpression,
-          timestamp: DateTime.now(),
-        ),
-      );
+    if (character != null) {
+      await _loadCharacterHistory(character.id);
     }
 
     _checkConnections();
+  }
+
+  Future<void> _loadCharacterHistory(String characterId) async {
+    final history = await _historyService.loadHistory(characterId);
+    if (!mounted) return;
+    setState(() {
+      _messages.clear();
+      if (history.isNotEmpty) {
+        _messages.addAll(history);
+      } else if (_activeCharacter != null) {
+        _messages.add(
+          ChatMessage(
+            id: 'initial_greeting',
+            role: 'assistant',
+            content: _activeCharacter!.firstImpression,
+            timestamp: DateTime.now(),
+          ),
+        );
+      }
+    });
+    _scrollToBottom();
+  }
+
+  Future<void> switchCharacter(AiCharacter newCharacter) async {
+    setState(() {
+      _activeCharacter = newCharacter;
+    });
+    await _loadCharacterHistory(newCharacter.id);
   }
 
   Future<void> _checkConnections() async {
@@ -78,65 +103,61 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  void _openSettings() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (context) => SettingsScreen(
-          initialSettings: _settings,
-          onSettingsSaved: (newSettings) {
-            setState(() {
-              _settings = newSettings;
-            });
-            _checkConnections();
-          },
-        ),
-      ),
-    );
-  }
-
   void _openCharacterManager() async {
     if (_activeCharacter == null) return;
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (context) => CharacterManagerScreen(
           activeCharacter: _activeCharacter!,
-          onCharacterSwitched: (newChar) {
-            setState(() {
-              _activeCharacter = newChar;
-              _messages.clear();
-              _messages.add(
-                ChatMessage(
-                  id: DateTime.now().millisecondsSinceEpoch.toString(),
-                  role: 'assistant',
-                  content: newChar.firstImpression,
-                  timestamp: DateTime.now(),
-                ),
-              );
-            });
+          onCharacterSwitched: (newChar) async {
+            await switchCharacter(newChar);
           },
         ),
       ),
     );
   }
 
-  void _clearChat() {
+  void _clearChat() async {
     if (_isGenerating || _isVisualizing || _activeCharacter == null) return;
-    setState(() {
-      _messages.clear();
-      _messages.add(
-        ChatMessage(
-          id: DateTime.now().millisecondsSinceEpoch.toString(),
-          role: 'assistant',
-          content: _activeCharacter!.firstImpression,
-          timestamp: DateTime.now(),
-        ),
-      );
-    });
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Clear Conversation?'),
+        content: Text('Are you sure you want to clear chat history with ${_activeCharacter!.name}?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Clear', style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true) {
+      await _historyService.clearHistory(_activeCharacter!.id);
+      if (!mounted) return;
+      setState(() {
+        _messages.clear();
+        _messages.add(
+          ChatMessage(
+            id: DateTime.now().millisecondsSinceEpoch.toString(),
+            role: 'assistant',
+            content: _activeCharacter!.firstImpression,
+            timestamp: DateTime.now(),
+          ),
+        );
+      });
+    }
   }
 
   void _sendMessage() async {
     final text = _textController.text.trim();
-    if (text.isEmpty || _isGenerating || _isVisualizing) return;
+    if (text.isEmpty || _isGenerating || _isVisualizing || _activeCharacter == null) return;
 
     _textController.clear();
 
@@ -171,7 +192,7 @@ class _ChatScreenState extends State<ChatScreen> {
         sdHost: _settings.sdHost,
         sdPort: _settings.sdPort,
         model: _settings.model,
-        systemPrompt: _activeCharacter?.toSystemPrompt() ?? _settings.systemPrompt,
+        systemPrompt: _activeCharacter!.toSystemPrompt(),
         qualityPrefix: _settings.qualityPrefix,
         negativePrompt: _settings.negativePrompt,
         temperature: _settings.temperature,
@@ -202,6 +223,8 @@ class _ChatScreenState extends State<ChatScreen> {
         assistantMsg.isStreaming = false;
         _isGenerating = false;
       });
+
+      await _historyService.saveHistory(_activeCharacter!.id, _messages);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -228,6 +251,9 @@ class _ChatScreenState extends State<ChatScreen> {
         }
       }
     });
+    if (_activeCharacter != null) {
+      _historyService.saveHistory(_activeCharacter!.id, _messages);
+    }
   }
 
   Future<void> _visualizeScenario() async {
@@ -427,17 +453,7 @@ class _ChatScreenState extends State<ChatScreen> {
           IconButton(
             icon: const Icon(Icons.delete_outline),
             onPressed: _messages.isEmpty || _isGenerating ? null : _clearChat,
-            tooltip: 'Reset Conversation',
-          ),
-          IconButton(
-            icon: const Icon(Icons.group),
-            onPressed: _openCharacterManager,
-            tooltip: 'AI Character Hub',
-          ),
-          IconButton(
-            icon: const Icon(Icons.settings_outlined),
-            onPressed: _openSettings,
-            tooltip: 'Settings',
+            tooltip: 'Clear Conversation',
           ),
         ],
       ),
@@ -639,12 +655,9 @@ class _ChatScreenState extends State<ChatScreen> {
                 decoration: InputDecoration(
                   hintText: 'Message $charName...',
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(24),
+                    borderRadius: BorderRadius.circular(12),
                     borderSide: BorderSide.none,
                   ),
-                  filled: true,
-                  fillColor: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.6),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                 ),
                 onSubmitted: (_) => _isGenerating || _isVisualizing ? null : _sendMessage(),
               ),

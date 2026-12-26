@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'screens/chat_screen.dart';
+import 'screens/main_navigation_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -29,7 +29,7 @@ class LlamaChatApp extends StatelessWidget {
         useMaterial3: true,
       ),
       themeMode: ThemeMode.system,
-      home: const ChatScreen(),
+      home: const MainNavigationScreen(),
     );
   }
 }

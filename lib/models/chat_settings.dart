@@ -36,13 +36,13 @@ class ChatSettings {
       sdHost: '192.168.1.45',
       sdPort: 7860,
       model: 'local-gguf',
-      systemPrompt: 'You are a character in an immersive 1-on-1 roleplay. Never break character or act like an assistant.',
+      systemPrompt: 'You are an immersive roleplay companion. Stay strictly in character.',
       qualityPrefix: 'masterpiece, best quality, highly detailed, cinematic lighting, dramatic atmosphere',
       negativePrompt: 'bad anatomy, blurry, low quality, deformed, extra limbs, bad proportions',
-      temperature: 0.85,
-      topP: 0.92,
+      temperature: 0.75,
+      topP: 0.90,
       minP: 0.05,
-      repeatPenalty: 1.05,
+      repeatPenalty: 1.15,
       maxTokens: 512,
     );
   }

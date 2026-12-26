@@ -54,7 +54,7 @@ class LlamaApiService {
     }
 
     final validHistory = history.where((m) => m.error == null).toList();
-    final recentHistory = validHistory.length > 12 ? validHistory.sublist(validHistory.length - 12) : validHistory;
+    final recentHistory = validHistory.length > 10 ? validHistory.sublist(validHistory.length - 10) : validHistory;
 
     int totalChars = systemPrompt.length;
     final tempList = <Map<String, dynamic>>[];
@@ -62,7 +62,7 @@ class LlamaApiService {
     for (final msg in recentHistory.reversed) {
       final entry = msg.toJson();
       final charLen = (msg.content).length;
-      if (totalChars + charLen > 4500 && tempList.isNotEmpty) {
+      if (totalChars + charLen > 4000 && tempList.isNotEmpty) {
         break;
       }
       tempList.insert(0, entry);
@@ -93,6 +93,9 @@ class LlamaApiService {
       'User:',
       'YOU:',
       '$charName:',
+      '<|im_end|>',
+      '<|endoftext|>',
+      '</s>',
     ];
 
     final requestBody = jsonEncode({
@@ -212,7 +215,7 @@ class LlamaApiService {
     }
   }
 
-  void cancelStream() {
+  void cancelSession() {
     _client?.close();
     _client = null;
   }

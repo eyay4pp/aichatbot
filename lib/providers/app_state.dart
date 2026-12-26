@@ -14,7 +14,7 @@ class AppState extends ChangeNotifier {
   ChatSettings _settings = ChatSettings.defaults();
   AiCharacter? _activeCharacter;
   List<AiCharacter> _characters = [];
-  List<ChatMessage> _messages = [];
+  final List<ChatMessage> _messages = [];
   bool _isLoading = true;
 
   ChatSettings get settings => _settings;

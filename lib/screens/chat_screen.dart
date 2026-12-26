@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import '../models/chat_message.dart';
-import '../models/chat_settings.dart';
 import '../models/ai_character.dart';
 import '../providers/app_state.dart';
 import '../services/llama_api_service.dart';
@@ -28,7 +27,6 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _isGenerating = false;
   bool _isVisualizing = false;
   String? _activeGenerationId;
-  String? _activeGenerationCharacterId;
 
   bool _isAtBottom = true;
 
@@ -128,7 +126,6 @@ class _ChatScreenState extends State<ChatScreen> {
     setState(() {
       _isGenerating = true;
       _activeGenerationId = generationId;
-      _activeGenerationCharacterId = characterId;
     });
 
     final assistantMsgId = '${generationId}_reply';
@@ -171,7 +168,6 @@ class _ChatScreenState extends State<ChatScreen> {
           assistantMsg.isStreaming = false;
           _isGenerating = false;
           _activeGenerationId = null;
-          _activeGenerationCharacterId = null;
         });
         await widget.appState.saveHistory();
       }
@@ -184,7 +180,6 @@ class _ChatScreenState extends State<ChatScreen> {
           assistantMsg.content = 'Error generating response: ${e.toString()}';
           _isGenerating = false;
           _activeGenerationId = null;
-          _activeGenerationCharacterId = null;
         });
       }
     }
@@ -195,7 +190,6 @@ class _ChatScreenState extends State<ChatScreen> {
     setState(() {
       _isGenerating = false;
       _activeGenerationId = null;
-      _activeGenerationCharacterId = null;
       for (var msg in widget.appState.messages) {
         if (msg.isStreaming) {
           msg.isStreaming = false;

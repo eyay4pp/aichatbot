@@ -1,17 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 import '../models/chat_settings.dart';
-import '../services/settings_service.dart';
+import '../providers/app_state.dart';
 import '../services/llama_api_service.dart';
 import '../services/stable_diffusion_api_service.dart';
 
 class SettingsScreen extends StatefulWidget {
-  final ChatSettings initialSettings;
-  final Function(ChatSettings) onSettingsSaved;
+  final AppState appState;
 
   const SettingsScreen({
     super.key,
-    required this.initialSettings,
-    required this.onSettingsSaved,
+    required this.appState,
   });
 
   @override
@@ -43,27 +41,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String? _sdTestResult;
   bool? _sdSuccess;
 
-  final SettingsService _settingsService = SettingsService();
   final LlamaApiService _llamaApiService = LlamaApiService();
   final StableDiffusionApiService _sdApiService = StableDiffusionApiService();
 
   @override
   void initState() {
     super.initState();
-    _hostController = TextEditingController(text: widget.initialSettings.host);
-    _portController = TextEditingController(text: widget.initialSettings.port.toString());
-    _sdHostController = TextEditingController(text: widget.initialSettings.sdHost);
-    _sdPortController = TextEditingController(text: widget.initialSettings.sdPort.toString());
-    _modelController = TextEditingController(text: widget.initialSettings.model);
-    _systemPromptController = TextEditingController(text: widget.initialSettings.systemPrompt);
-    _qualityPrefixController = TextEditingController(text: widget.initialSettings.qualityPrefix);
-    _negativePromptController = TextEditingController(text: widget.initialSettings.negativePrompt);
-    _maxTokensController = TextEditingController(text: widget.initialSettings.maxTokens.toString());
+    final settings = widget.appState.settings;
+    _hostController = TextEditingController(text: settings.host);
+    _portController = TextEditingController(text: settings.port.toString());
+    _sdHostController = TextEditingController(text: settings.sdHost);
+    _sdPortController = TextEditingController(text: settings.sdPort.toString());
+    _modelController = TextEditingController(text: settings.model);
+    _systemPromptController = TextEditingController(text: settings.systemPrompt);
+    _qualityPrefixController = TextEditingController(text: settings.qualityPrefix);
+    _negativePromptController = TextEditingController(text: settings.negativePrompt);
+    _maxTokensController = TextEditingController(text: settings.maxTokens.toString());
 
-    _temperature = widget.initialSettings.temperature;
-    _topP = widget.initialSettings.topP;
-    _minP = widget.initialSettings.minP;
-    _repeatPenalty = widget.initialSettings.repeatPenalty;
+    _temperature = settings.temperature;
+    _topP = settings.topP;
+    _minP = settings.minP;
+    _repeatPenalty = settings.repeatPenalty;
   }
 
   @override
@@ -165,8 +163,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   void _save() async {
     final settings = _buildCurrentSettings();
-    await _settingsService.saveSettings(settings);
-    widget.onSettingsSaved(settings);
+    await widget.appState.updateSettings(settings);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Settings saved successfully!')),

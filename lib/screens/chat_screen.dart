@@ -185,7 +185,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   void _stopGeneration() {
-    _apiService.cancelStream();
+    _apiService.cancelSession();
     setState(() {
       _isGenerating = false;
       _activeGenerationId = null;
@@ -335,7 +335,7 @@ class _ChatScreenState extends State<ChatScreen> {
   void dispose() {
     _textController.dispose();
     _scrollController.dispose();
-    _apiService.cancelStream();
+    _apiService.cancelSession();
     super.dispose();
   }
 

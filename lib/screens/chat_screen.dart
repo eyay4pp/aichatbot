@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_markdown/flutter_markdown.dart';
 import '../models/chat_message.dart';
 import '../models/ai_character.dart';
 import '../providers/app_state.dart';
@@ -513,21 +512,10 @@ class _ChatScreenState extends State<ChatScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (isUser)
-                    Text(
-                      message.content,
-                      style: TextStyle(color: textColor, fontSize: 15),
-                    )
+                  if (message.content.isEmpty && message.isStreaming)
+                    Text('Thinking...', style: TextStyle(color: textColor, fontSize: 15, fontStyle: FontStyle.italic))
                   else
-                    MarkdownBody(
-                      data: message.content.isEmpty && message.isStreaming
-                          ? 'Thinking...'
-                          : message.content,
-                      selectable: true,
-                      styleSheet: MarkdownStyleSheet(
-                        p: TextStyle(color: textColor, fontSize: 15),
-                      ),
-                    ),
+                    RoleplayMessageView(text: message.content, textColor: textColor),
                   if (message.isStreaming) ...[
                     const SizedBox(height: 8),
                     Row(
@@ -621,5 +609,47 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
       ),
     );
+  }
+}
+
+class RoleplayMessageView extends StatelessWidget {
+  final String text;
+  final Color textColor;
+
+  const RoleplayMessageView({super.key, required this.text, required this.textColor});
+
+  @override
+  Widget build(BuildContext context) {
+    final spans = <InlineSpan>[];
+    final regex = RegExp(r'\*(.*?)\*');
+    int lastMatchEnd = 0;
+
+    for (final match in regex.allMatches(text)) {
+      if (match.start > lastMatchEnd) {
+        spans.add(TextSpan(
+          text: text.substring(lastMatchEnd, match.start),
+          style: TextStyle(color: textColor, fontSize: 15),
+        ));
+      }
+      spans.add(TextSpan(
+        text: match.group(1),
+        style: TextStyle(
+          color: textColor.withValues(alpha: 0.9),
+          fontStyle: FontStyle.italic,
+          fontWeight: FontWeight.w500,
+          fontSize: 15,
+        ),
+      ));
+      lastMatchEnd = match.end;
+    }
+
+    if (lastMatchEnd < text.length) {
+      spans.add(TextSpan(
+        text: text.substring(lastMatchEnd),
+        style: TextStyle(color: textColor, fontSize: 15),
+      ));
+    }
+
+    return Text.rich(TextSpan(children: spans));
   }
 }

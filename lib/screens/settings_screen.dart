@@ -95,7 +95,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _isAutoDiscovering = false;
       if (discoveredIp != null) {
         _hostController.text = discoveredIp;
-        _sdHostController.text = discoveredIp; // Automatically update both Llama and SD hosts!
+        _sdHostController.text = discoveredIp;
         _llamaSuccess = true;
         _llamaTestResult = 'Auto-discovered Realme AI at $discoveredIp (Applied to both Chat & SD)!';
       } else {
@@ -168,7 +168,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await _settingsService.saveSettings(settings);
     widget.onSettingsSaved(settings);
     if (!mounted) return;
-    Navigator.of(context).pop();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Settings saved successfully!')),
+    );
   }
 
   @override
@@ -187,7 +189,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16.0),
         children: [
-          // Auto-Discover Banner Card
           Card(
             color: Theme.of(context).colorScheme.primaryContainer,
             child: Padding(
@@ -211,8 +212,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
           const SizedBox(height: 16),
-
-          // 1. Llama.cpp Server Section
           Text(
             '1. Llama.cpp Text Chat Server (Realme)',
             style: Theme.of(context).textTheme.titleLarge?.copyWith(
@@ -276,10 +275,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
           ],
-
           const Divider(height: 40),
-
-          // 2. Stable Diffusion Server Section
           Text(
             '2. Automatic1111 / SD-Forge (Photo Generation)',
             style: Theme.of(context).textTheme.titleLarge?.copyWith(
@@ -363,15 +359,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
               alignLabelWithHint: true,
             ),
           ),
-
           const Divider(height: 40),
-
-          // 3. LLM Parameters
           Text(
-            '3. LLM Parameters & System Prompt',
+            '3. LLM Global System Prompt',
             style: Theme.of(context).textTheme.titleLarge?.copyWith(
                   fontWeight: FontWeight.bold,
                 ),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _systemPromptController,
+            maxLines: 4,
+            decoration: const InputDecoration(
+              labelText: 'Global System Instructions',
+              border: OutlineInputBorder(),
+              alignLabelWithHint: true,
+            ),
           ),
           const SizedBox(height: 16),
           TextField(
@@ -379,16 +382,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             decoration: const InputDecoration(
               labelText: 'Model Identifier',
               border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _systemPromptController,
-            maxLines: 4,
-            decoration: const InputDecoration(
-              labelText: 'Chat System Prompt',
-              border: OutlineInputBorder(),
-              alignLabelWithHint: true,
             ),
           ),
           const SizedBox(height: 16),
@@ -416,7 +409,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               onPressed: _save,
               icon: const Icon(Icons.save),
-              label: const Text('Save & Apply All Settings', style: TextStyle(fontSize: 16)),
+              label: const Text('Save Settings', style: TextStyle(fontSize: 16)),
             ),
           ),
           const SizedBox(height: 32),

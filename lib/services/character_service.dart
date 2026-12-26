@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/ai_character.dart';
+import 'chat_history_service.dart';
 
 class CharacterService {
   static const String _keyCharacters = 'saved_ai_characters';
   static const String _keyActiveCharacterId = 'active_ai_character_id';
+  final ChatHistoryService _historyService = ChatHistoryService();
 
   Future<List<AiCharacter>> getCharacters() async {
     final prefs = await SharedPreferences.getInstance();
@@ -45,7 +47,16 @@ class CharacterService {
     await prefs.setString(_keyActiveCharacterId, id);
   }
 
-  Future<void> addOrUpdateCharacter(AiCharacter character) async {
+  Future<bool> addOrUpdateCharacter(AiCharacter character) async {
+    if (character.age < 18) return false;
+    if (!AiCharacter.validateSafety(character.name) ||
+        !AiCharacter.validateSafety(character.appearance) ||
+        !AiCharacter.validateSafety(character.personality) ||
+        !AiCharacter.validateSafety(character.background) ||
+        !AiCharacter.validateSafety(character.firstImpression)) {
+      return false;
+    }
+
     final chars = await getCharacters();
     final index = chars.indexWhere((c) => c.id == character.id);
     if (index >= 0) {
@@ -54,6 +65,7 @@ class CharacterService {
       chars.add(character);
     }
     await saveCharacters(chars);
+    return true;
   }
 
   Future<void> deleteCharacter(String id) async {
@@ -61,12 +73,14 @@ class CharacterService {
     if (chars.length <= 1) return;
     chars.removeWhere((c) => c.id == id);
     await saveCharacters(chars);
+    await _historyService.clearHistory(id);
   }
 
   AiCharacter _defaultCharacter() {
     return AiCharacter(
       id: 'default_luna',
       name: 'Luna',
+      age: 25,
       appearance: 'Silver hair, expressive amber eyes, wearing casual futuristic attire.',
       personality: 'Witty, deeply curious, highly analytical, and warm.',
       background: 'An advanced digital companion residing on your local network node.',

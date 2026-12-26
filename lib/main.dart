@@ -1,13 +1,17 @@
 import 'package:material_ui/material_ui.dart';
+import 'providers/app_state.dart';
 import 'screens/main_navigation_screen.dart';
 
-void main() {
+void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const LlamaChatApp());
+  final appState = AppState();
+  await appState.initialize();
+  runApp(LlamaChatApp(appState: appState));
 }
 
 class LlamaChatApp extends StatelessWidget {
-  const LlamaChatApp({super.key});
+  final AppState appState;
+  const LlamaChatApp({super.key, required this.appState});
 
   @override
   Widget build(BuildContext context) {
@@ -29,7 +33,7 @@ class LlamaChatApp extends StatelessWidget {
         useMaterial3: true,
       ),
       themeMode: ThemeMode.system,
-      home: const MainNavigationScreen(),
+      home: MainNavigationScreen(appState: appState),
     );
   }
 }

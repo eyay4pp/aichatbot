@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../models/chat_message.dart';
 import '../models/chat_settings.dart';
+import '../models/ai_character.dart';
 
 class LlamaApiService {
   http.Client? _client;
@@ -23,10 +24,9 @@ class LlamaApiService {
     }
   }
 
-  /// Automatically scans local Wi-Fi subnet for Realme phone running llama-server
   Future<String?> autoDiscoverRealmeIp(int port) async {
     final subnets = ['192.168.1', '192.168.0', '192.168.43', '10.0.0'];
-    final commonIps = [1, 2, 45, 100, 101, 102, 103, 104, 105, 106, 110, 150, 199, 56];
+    final commonIps = [1, 2, 45, 56, 100, 101, 102, 103, 104, 105, 106, 110, 150, 199];
 
     for (final subnet in subnets) {
       for (final i in commonIps) {
@@ -43,7 +43,6 @@ class LlamaApiService {
     return null;
   }
 
-  /// Trims history to fit sliding-window context limit (~8 recent messages, ~4200 chars max)
   List<Map<String, dynamic>> _prepareMessages(List<ChatMessage> history, String systemPrompt) {
     final trimmedMessages = <Map<String, dynamic>>[];
 
@@ -54,7 +53,8 @@ class LlamaApiService {
       });
     }
 
-    final recentHistory = history.length > 8 ? history.sublist(history.length - 8) : history;
+    final validHistory = history.where((m) => m.error == null).toList();
+    final recentHistory = validHistory.length > 12 ? validHistory.sublist(validHistory.length - 12) : validHistory;
 
     int totalChars = systemPrompt.length;
     final tempList = <Map<String, dynamic>>[];
@@ -62,7 +62,7 @@ class LlamaApiService {
     for (final msg in recentHistory.reversed) {
       final entry = msg.toJson();
       final charLen = (msg.content).length;
-      if (totalChars + charLen > 4200 && tempList.isNotEmpty) {
+      if (totalChars + charLen > 4500 && tempList.isNotEmpty) {
         break;
       }
       tempList.insert(0, entry);
@@ -76,11 +76,24 @@ class LlamaApiService {
   Stream<String> streamChatCompletion(
     List<ChatMessage> history,
     ChatSettings settings,
+    AiCharacter character,
   ) async* {
     _client = http.Client();
     final url = Uri.parse(settings.completionsUrl);
 
-    final messagesPayload = _prepareMessages(history, settings.systemPrompt);
+    final systemPrompt = character.toSystemPrompt(settings.systemPrompt);
+    final messagesPayload = _prepareMessages(history, systemPrompt);
+
+    final charName = character.name;
+    final stopStrings = [
+      '\nUser:',
+      '\nYOU:',
+      '\n$charName:',
+      '\n${charName.toLowerCase()}:',
+      'User:',
+      'YOU:',
+      '$charName:',
+    ];
 
     final requestBody = jsonEncode({
       'model': settings.model,
@@ -91,7 +104,7 @@ class LlamaApiService {
       'repeat_penalty': settings.repeatPenalty,
       'max_tokens': settings.maxTokens,
       'stream': true,
-      'stop': ['\nYou:', '\nUser:', '\nYOU:', 'You:', 'User:', 'luna:', 'Luna:'],
+      'stop': stopStrings,
     });
 
     try {
@@ -146,15 +159,16 @@ class LlamaApiService {
     }
   }
 
-  Future<String> extractVisualTags(List<ChatMessage> history, ChatSettings settings) async {
+  Future<String> extractVisualTags(List<ChatMessage> history, ChatSettings settings, AiCharacter character) async {
     final url = Uri.parse(settings.completionsUrl);
 
-    final recentHistory = history.length > 3 ? history.sublist(history.length - 3) : history;
+    final validHistory = history.where((m) => m.error == null).toList();
+    final recentHistory = validHistory.length > 4 ? validHistory.sublist(validHistory.length - 4) : validHistory;
 
     final messages = <Map<String, dynamic>>[
       {
         'role': 'system',
-        'content': 'Convert the following roleplay scene into a single line of comma-separated Stable Diffusion image tags describing subjects, appearance, attire, pose, expression, setting, and lighting. Output ONLY tags, no sentences or explanations.',
+        'content': 'Convert the following roleplay scene into a single line of comma-separated Stable Diffusion image tags describing subjects, appearance, attire, pose, expression, setting, and lighting based on ${character.name}\'s appearance (${character.appearance}). Output ONLY tags, no sentences or explanations.',
       }
     ];
 
@@ -190,8 +204,6 @@ class LlamaApiService {
         final message = choices[0]['message'] as Map<String, dynamic>?;
         if (message != null && message.containsKey('content')) {
           return (message['content'] as String? ?? '').trim();
-        } else {
-          return '';
         }
       }
       return '';

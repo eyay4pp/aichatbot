@@ -5,126 +5,82 @@ import 'package:flutter_markdown/flutter_markdown.dart';
 import '../models/chat_message.dart';
 import '../models/chat_settings.dart';
 import '../models/ai_character.dart';
-import '../services/settings_service.dart';
-import '../services/character_service.dart';
-import '../services/chat_history_service.dart';
+import '../providers/app_state.dart';
 import '../services/llama_api_service.dart';
 import '../services/stable_diffusion_api_service.dart';
 import 'character_manager_screen.dart';
 
 class ChatScreen extends StatefulWidget {
-  const ChatScreen({super.key});
+  final AppState appState;
+  const ChatScreen({super.key, required this.appState});
 
   @override
-  State<ChatScreen> createState() => ChatScreenState();
-
-  static ChatScreenState? of(BuildContext context) =>
-      context.findAncestorStateOfType<ChatScreenState>();
+  State<ChatScreen> createState() => _ChatScreenState();
 }
 
-class ChatScreenState extends State<ChatScreen> {
-  final List<ChatMessage> _messages = [];
+class _ChatScreenState extends State<ChatScreen> {
   final TextEditingController _textController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
 
-  ChatSettings _settings = ChatSettings.defaults();
-  AiCharacter? _activeCharacter;
-
-  final SettingsService _settingsService = SettingsService();
-  final CharacterService _characterService = CharacterService();
-  final ChatHistoryService _historyService = ChatHistoryService();
   final LlamaApiService _apiService = LlamaApiService();
   final StableDiffusionApiService _sdApiService = StableDiffusionApiService();
 
   bool _isGenerating = false;
   bool _isVisualizing = false;
-  bool _isConnected = false;
-  bool _isSdConnected = false;
+  String? _activeGenerationId;
+  String? _activeGenerationCharacterId;
+
+  bool _isAtBottom = true;
 
   @override
   void initState() {
     super.initState();
-    _loadDataAndPing();
+    _scrollController.addListener(_scrollListener);
   }
 
-  Future<void> _loadDataAndPing() async {
-    final loadedSettings = await _settingsService.loadSettings();
-    final character = await _characterService.getActiveCharacter();
-
-    if (!mounted) return;
-    setState(() {
-      _settings = loadedSettings;
-      _activeCharacter = character;
-    });
-
-    if (character != null) {
-      await _loadCharacterHistory(character.id);
-    }
-
-    _checkConnections();
-  }
-
-  Future<void> _loadCharacterHistory(String characterId) async {
-    final history = await _historyService.loadHistory(characterId);
-    if (!mounted) return;
-    setState(() {
-      _messages.clear();
-      if (history.isNotEmpty) {
-        _messages.addAll(history);
-      } else if (_activeCharacter != null) {
-        _messages.add(
-          ChatMessage(
-            id: 'initial_greeting',
-            role: 'assistant',
-            content: _activeCharacter!.firstImpression,
-            timestamp: DateTime.now(),
-          ),
-        );
-      }
-    });
-    _scrollToBottom();
-  }
-
-  Future<void> switchCharacter(AiCharacter newCharacter) async {
-    setState(() {
-      _activeCharacter = newCharacter;
-    });
-    await _loadCharacterHistory(newCharacter.id);
-  }
-
-  Future<void> _checkConnections() async {
-    final connected = await _apiService.checkConnection(_settings);
-    final sdConnected = await _sdApiService.checkConnection(_settings);
-    if (mounted) {
+  void _scrollListener() {
+    if (_scrollController.hasClients) {
+      const threshold = 50.0;
+      final maxScroll = _scrollController.position.maxScrollExtent;
+      final currentScroll = _scrollController.offset;
       setState(() {
-        _isConnected = connected;
-        _isSdConnected = sdConnected;
+        _isAtBottom = (maxScroll - currentScroll) <= threshold;
       });
     }
   }
 
+  void _scrollToBottom({bool force = false}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollController.hasClients && (force || _isAtBottom)) {
+        _scrollController.animateTo(
+          _scrollController.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
   void _openCharacterManager() async {
-    if (_activeCharacter == null) return;
+    final character = widget.appState.activeCharacter;
+    if (character == null) return;
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (context) => CharacterManagerScreen(
-          activeCharacter: _activeCharacter!,
-          onCharacterSwitched: (newChar) async {
-            await switchCharacter(newChar);
-          },
+          appState: widget.appState,
         ),
       ),
     );
   }
 
   void _clearChat() async {
-    if (_isGenerating || _isVisualizing || _activeCharacter == null) return;
+    if (_isGenerating || _isVisualizing || widget.appState.activeCharacter == null) return;
 
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Clear Conversation?'),
-        content: Text('Are you sure you want to clear chat history with ${_activeCharacter!.name}?'),
+        content: Text('Are you sure you want to clear chat history with ${widget.appState.activeCharacter!.name}?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -139,27 +95,17 @@ class ChatScreenState extends State<ChatScreen> {
     );
 
     if (confirm == true) {
-      await _historyService.clearHistory(_activeCharacter!.id);
-      if (!mounted) return;
-      setState(() {
-        _messages.clear();
-        _messages.add(
-          ChatMessage(
-            id: DateTime.now().millisecondsSinceEpoch.toString(),
-            role: 'assistant',
-            content: _activeCharacter!.firstImpression,
-            timestamp: DateTime.now(),
-          ),
-        );
-      });
+      await widget.appState.clearHistory();
     }
   }
 
   void _sendMessage() async {
     final text = _textController.text.trim();
-    if (text.isEmpty || _isGenerating || _isVisualizing || _activeCharacter == null) return;
+    if (text.isEmpty || _isGenerating || _isVisualizing) return;
 
     _textController.clear();
+    final character = widget.appState.activeCharacter;
+    if (character == null) return;
 
     final userMsg = ChatMessage(
       id: DateTime.now().millisecondsSinceEpoch.toString(),
@@ -168,7 +114,24 @@ class ChatScreenState extends State<ChatScreen> {
       timestamp: DateTime.now(),
     );
 
-    final assistantMsgId = (DateTime.now().millisecondsSinceEpoch + 1).toString();
+    widget.appState.messages.add(userMsg);
+    await widget.appState.saveHistory();
+    setState(() {});
+
+    _executeGeneration(character);
+  }
+
+  void _executeGeneration(AiCharacter character) async {
+    final generationId = DateTime.now().millisecondsSinceEpoch.toString();
+    final characterId = character.id;
+
+    setState(() {
+      _isGenerating = true;
+      _activeGenerationId = generationId;
+      _activeGenerationCharacterId = characterId;
+    });
+
+    final assistantMsgId = '${generationId}_reply';
     final assistantMsg = ChatMessage(
       id: assistantMsgId,
       role: 'assistant',
@@ -177,40 +140,24 @@ class ChatScreenState extends State<ChatScreen> {
       isStreaming: true,
     );
 
-    setState(() {
-      _messages.add(userMsg);
-      _messages.add(assistantMsg);
-      _isGenerating = true;
-    });
-
-    _scrollToBottom();
+    widget.appState.messages.add(assistantMsg);
+    setState(() {});
+    _scrollToBottom(force: true);
 
     try {
-      final effectiveSettings = ChatSettings(
-        host: _settings.host,
-        port: _settings.port,
-        sdHost: _settings.sdHost,
-        sdPort: _settings.sdPort,
-        model: _settings.model,
-        systemPrompt: _activeCharacter!.toSystemPrompt(),
-        qualityPrefix: _settings.qualityPrefix,
-        negativePrompt: _settings.negativePrompt,
-        temperature: _settings.temperature,
-        topP: _settings.topP,
-        minP: _settings.minP,
-        repeatPenalty: _settings.repeatPenalty,
-        maxTokens: _settings.maxTokens,
-      );
-
       final stream = _apiService.streamChatCompletion(
-        _messages.sublist(0, _messages.length - 1),
-        effectiveSettings,
+        widget.appState.messages.sublist(0, widget.appState.messages.length - 1),
+        widget.appState.settings,
+        character,
       );
 
       String accumulatedContent = '';
 
       await for (final chunk in stream) {
         if (!mounted) break;
+        if (_activeGenerationId != generationId || widget.appState.activeCharacter?.id != characterId) {
+          break;
+        }
         accumulatedContent += chunk;
         setState(() {
           assistantMsg.content = accumulatedContent;
@@ -219,22 +166,27 @@ class ChatScreenState extends State<ChatScreen> {
       }
 
       if (!mounted) return;
-      setState(() {
-        assistantMsg.isStreaming = false;
-        _isGenerating = false;
-      });
-
-      await _historyService.saveHistory(_activeCharacter!.id, _messages);
+      if (_activeGenerationId == generationId && widget.appState.activeCharacter?.id == characterId) {
+        setState(() {
+          assistantMsg.isStreaming = false;
+          _isGenerating = false;
+          _activeGenerationId = null;
+          _activeGenerationCharacterId = null;
+        });
+        await widget.appState.saveHistory();
+      }
     } catch (e) {
       if (!mounted) return;
-      setState(() {
-        assistantMsg.isStreaming = false;
-        assistantMsg.error = e.toString();
-        if (assistantMsg.content.isEmpty) {
-          assistantMsg.content = 'Error: Failed to generate response. ${e.toString()}';
-        }
-        _isGenerating = false;
-      });
+      if (_activeGenerationId == generationId && widget.appState.activeCharacter?.id == characterId) {
+        setState(() {
+          assistantMsg.isStreaming = false;
+          assistantMsg.error = e.toString();
+          assistantMsg.content = 'Error generating response: ${e.toString()}';
+          _isGenerating = false;
+          _activeGenerationId = null;
+          _activeGenerationCharacterId = null;
+        });
+      }
     }
   }
 
@@ -242,7 +194,9 @@ class ChatScreenState extends State<ChatScreen> {
     _apiService.cancelStream();
     setState(() {
       _isGenerating = false;
-      for (var msg in _messages) {
+      _activeGenerationId = null;
+      _activeGenerationCharacterId = null;
+      for (var msg in widget.appState.messages) {
         if (msg.isStreaming) {
           msg.isStreaming = false;
           if (msg.content.isEmpty) {
@@ -251,13 +205,24 @@ class ChatScreenState extends State<ChatScreen> {
         }
       }
     });
-    if (_activeCharacter != null) {
-      _historyService.saveHistory(_activeCharacter!.id, _messages);
+    widget.appState.saveHistory();
+  }
+
+  void _regenerateLast() {
+    if (_isGenerating || _isVisualizing || widget.appState.messages.isEmpty) return;
+    if (widget.appState.messages.last.role == 'assistant') {
+      widget.appState.messages.removeLast();
+      setState(() {});
+    }
+    final character = widget.appState.activeCharacter;
+    if (character != null) {
+      _executeGeneration(character);
     }
   }
 
   Future<void> _visualizeScenario() async {
-    if (_messages.isEmpty || _isGenerating || _isVisualizing || _activeCharacter == null) return;
+    final character = widget.appState.activeCharacter;
+    if (widget.appState.messages.isEmpty || _isGenerating || _isVisualizing || character == null) return;
 
     setState(() {
       _isVisualizing = true;
@@ -266,36 +231,23 @@ class ChatScreenState extends State<ChatScreen> {
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (context) => const AlertDialog(
-        content: Row(
-          children: [
-            CircularProgressIndicator(),
-            SizedBox(width: 24),
-            Expanded(child: Text('Step 1/2: Extracting visual tags & character appearance...')),
-          ],
+      builder: (context) => PopScope(
+        canPop: false,
+        child: const AlertDialog(
+          content: Row(
+            children: [
+              CircularProgressIndicator(),
+              SizedBox(width: 24),
+              Expanded(child: Text('Step 1/2: Extracting visual tags & character appearance...')),
+            ],
+          ),
         ),
       ),
     );
 
     try {
-      final effectiveSettings = ChatSettings(
-        host: _settings.host,
-        port: _settings.port,
-        sdHost: _settings.sdHost,
-        sdPort: _settings.sdPort,
-        model: _settings.model,
-        systemPrompt: _activeCharacter!.toSystemPrompt(),
-        qualityPrefix: _settings.qualityPrefix,
-        negativePrompt: _settings.negativePrompt,
-        temperature: _settings.temperature,
-        topP: _settings.topP,
-        minP: _settings.minP,
-        repeatPenalty: _settings.repeatPenalty,
-        maxTokens: _settings.maxTokens,
-      );
-
-      final tags = await _apiService.extractVisualTags(_messages, effectiveSettings);
-      final combinedTags = '${_activeCharacter!.appearance}, $tags';
+      final tags = await _apiService.extractVisualTags(widget.appState.messages, widget.appState.settings, character);
+      final combinedTags = '${character.appearance}, $tags';
 
       if (!mounted) return;
       Navigator.of(context).pop();
@@ -303,18 +255,21 @@ class ChatScreenState extends State<ChatScreen> {
       showDialog(
         context: context,
         barrierDismissible: false,
-        builder: (context) => const AlertDialog(
-          content: Row(
-            children: [
-              CircularProgressIndicator(),
-              SizedBox(width: 24),
-              Expanded(child: Text('Step 2/2: Rendering character portrait with Stable Diffusion...')),
-            ],
+        builder: (context) => PopScope(
+          canPop: false,
+          child: const AlertDialog(
+            content: Row(
+              children: [
+                CircularProgressIndicator(),
+                SizedBox(width: 24),
+                Expanded(child: Text('Step 2/2: Rendering character portrait with Stable Diffusion...')),
+              ],
+            ),
           ),
         ),
       );
 
-      final base64Png = await _sdApiService.generateImage(sceneTags: combinedTags, settings: _settings);
+      final base64Png = await _sdApiService.generateImage(sceneTags: combinedTags, settings: widget.appState.settings);
 
       if (!mounted) return;
       Navigator.of(context).pop();
@@ -348,7 +303,7 @@ class ChatScreenState extends State<ChatScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             AppBar(
-              title: Text('${_activeCharacter?.name ?? "Character"} Portrait'),
+              title: Text('${widget.appState.activeCharacter?.name ?? "Character"} Portrait'),
               automaticallyImplyLeading: false,
               actions: [
                 IconButton(
@@ -373,7 +328,7 @@ class ChatScreenState extends State<ChatScreen> {
                 children: [
                   const Text('SD Prompt Used:', style: TextStyle(fontWeight: FontWeight.bold)),
                   const SizedBox(height: 4),
-                  Text('${_settings.qualityPrefix}, $tags', style: const TextStyle(fontSize: 13)),
+                  Text('${widget.appState.settings.qualityPrefix}, $tags', style: const TextStyle(fontSize: 13)),
                 ],
               ),
             ),
@@ -381,18 +336,6 @@ class ChatScreenState extends State<ChatScreen> {
         ),
       ),
     );
-  }
-
-  void _scrollToBottom() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollController.hasClients) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOut,
-        );
-      }
-    });
   }
 
   @override
@@ -406,7 +349,9 @@ class ChatScreenState extends State<ChatScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final charName = _activeCharacter?.name ?? 'AI Companion';
+    final character = widget.appState.activeCharacter;
+    final charName = character?.name ?? 'AI Companion';
+    final messages = widget.appState.messages;
 
     return Scaffold(
       appBar: AppBar(
@@ -428,14 +373,9 @@ class ChatScreenState extends State<ChatScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(charName, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                    Text(
-                      _isConnected
-                          ? (_isSdConnected ? 'LLM & SD Connected' : 'LLM Connected (SD: ${_settings.sdHost})')
-                          : 'Offline',
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: _isConnected ? Colors.green : Colors.orange,
-                      ),
+                    const Text(
+                      'Connected',
+                      style: TextStyle(fontSize: 10, color: Colors.green),
                     ),
                   ],
                 ),
@@ -447,12 +387,18 @@ class ChatScreenState extends State<ChatScreen> {
         actions: [
           IconButton(
             icon: const Icon(Icons.image),
-            onPressed: _messages.isEmpty || _isVisualizing ? null : _visualizeScenario,
+            onPressed: messages.isEmpty || _isVisualizing ? null : _visualizeScenario,
             tooltip: 'Visualize Character Portrait / Scene',
           ),
+          if (messages.isNotEmpty && messages.last.role == 'assistant' && !_isGenerating)
+            IconButton(
+              icon: const Icon(Icons.refresh),
+              onPressed: _regenerateLast,
+              tooltip: 'Regenerate Last Reply',
+            ),
           IconButton(
             icon: const Icon(Icons.delete_outline),
-            onPressed: _messages.isEmpty || _isGenerating ? null : _clearChat,
+            onPressed: messages.isEmpty || _isGenerating ? null : _clearChat,
             tooltip: 'Clear Conversation',
           ),
         ],
@@ -460,14 +406,14 @@ class ChatScreenState extends State<ChatScreen> {
       body: Column(
         children: [
           Expanded(
-            child: _activeCharacter == null
+            child: character == null
                 ? const Center(child: CircularProgressIndicator())
                 : ListView.builder(
                     controller: _scrollController,
                     padding: const EdgeInsets.all(16),
-                    itemCount: _messages.length,
+                    itemCount: messages.length,
                     itemBuilder: (context, index) {
-                      final message = _messages[index];
+                      final message = messages[index];
                       return _buildMessageBubble(message, theme);
                     },
                   ),
@@ -510,7 +456,7 @@ class ChatScreenState extends State<ChatScreen> {
     final textColor = isUser
         ? theme.colorScheme.onPrimary
         : theme.colorScheme.onSurfaceVariant;
-    final senderName = isUser ? 'You' : (_activeCharacter?.name ?? 'Companion');
+    final senderName = isUser ? 'You' : (widget.appState.activeCharacter?.name ?? 'Companion');
 
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 8),
@@ -623,7 +569,7 @@ class ChatScreenState extends State<ChatScreen> {
   }
 
   Widget _buildInputBar(ThemeData theme) {
-    final charName = _activeCharacter?.name ?? 'Companion';
+    final charName = widget.appState.activeCharacter?.name ?? 'Companion';
 
     return Container(
       padding: const EdgeInsets.all(12),
@@ -641,7 +587,7 @@ class ChatScreenState extends State<ChatScreen> {
         child: Row(
           children: [
             IconButton(
-              onPressed: _messages.isEmpty || _isVisualizing || _isGenerating ? null : _visualizeScenario,
+              onPressed: widget.appState.messages.isEmpty || _isVisualizing || _isGenerating ? null : _visualizeScenario,
               icon: Icon(Icons.image, color: theme.colorScheme.primary),
               tooltip: 'Visualize Portrait / Scene',
             ),

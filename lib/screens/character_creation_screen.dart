@@ -14,6 +14,7 @@ class CharacterCreationScreen extends StatefulWidget {
 class _CharacterCreationScreenState extends State<CharacterCreationScreen> {
   final _formKey = GlobalKey<FormState>();
   late TextEditingController _nameController;
+  late TextEditingController _ageController;
   late TextEditingController _appearanceController;
   late TextEditingController _personalityController;
   late TextEditingController _backgroundController;
@@ -27,6 +28,7 @@ class _CharacterCreationScreenState extends State<CharacterCreationScreen> {
     super.initState();
     final c = widget.characterToEdit;
     _nameController = TextEditingController(text: c?.name ?? '');
+    _ageController = TextEditingController(text: c != null ? c.age.toString() : '25');
     _appearanceController = TextEditingController(text: c?.appearance ?? '');
     _personalityController = TextEditingController(text: c?.personality ?? '');
     _backgroundController = TextEditingController(text: c?.background ?? '');
@@ -37,6 +39,7 @@ class _CharacterCreationScreenState extends State<CharacterCreationScreen> {
   @override
   void dispose() {
     _nameController.dispose();
+    _ageController.dispose();
     _appearanceController.dispose();
     _personalityController.dispose();
     _backgroundController.dispose();
@@ -48,18 +51,53 @@ class _CharacterCreationScreenState extends State<CharacterCreationScreen> {
   void _saveCharacter() async {
     if (!_formKey.currentState!.validate()) return;
 
+    final age = int.tryParse(_ageController.text.trim()) ?? 18;
+    if (age < 18) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Error: Characters must be 18 or older (Age safeguard).'), backgroundColor: Colors.red),
+      );
+      return;
+    }
+
+    final name = _nameController.text.trim();
+    final appearance = _appearanceController.text.trim();
+    final personality = _personalityController.text.trim();
+    final background = _backgroundController.text.trim();
+    final firstImpression = _firstImpressionController.text.trim();
+    final greetingStyle = _greetingStyleController.text.trim();
+
+    if (!AiCharacter.validateSafety(name) ||
+        !AiCharacter.validateSafety(appearance) ||
+        !AiCharacter.validateSafety(personality) ||
+        !AiCharacter.validateSafety(background) ||
+        !AiCharacter.validateSafety(firstImpression)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Error: Childlike traits, minor framing, or restricted terms are strictly blocked.'), backgroundColor: Colors.red),
+      );
+      return;
+    }
+
     final id = widget.characterToEdit?.id ?? DateTime.now().millisecondsSinceEpoch.toString();
     final character = AiCharacter(
       id: id,
-      name: _nameController.text.trim(),
-      appearance: _appearanceController.text.trim(),
-      personality: _personalityController.text.trim(),
-      background: _backgroundController.text.trim(),
-      firstImpression: _firstImpressionController.text.trim(),
-      greetingStyle: _greetingStyleController.text.trim(),
+      name: name,
+      age: age,
+      appearance: appearance,
+      personality: personality,
+      background: background,
+      firstImpression: firstImpression,
+      greetingStyle: greetingStyle,
     );
 
-    await _characterService.addOrUpdateCharacter(character);
+    final success = await _characterService.addOrUpdateCharacter(character);
+    if (!success) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Failed to save character. Check age (18+) and content safety.'), backgroundColor: Colors.red),
+      );
+      return;
+    }
+
     await _characterService.setActiveCharacterId(id);
 
     if (mounted) {
@@ -88,74 +126,98 @@ class _CharacterCreationScreenState extends State<CharacterCreationScreen> {
           padding: const EdgeInsets.all(16),
           children: [
             Text(
-              'Define Your AI Companion',
+              'Define Your AI Companion (18+ Adult Only)',
               style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
             const Text(
-              'Craft a unique personality, appearance, and background. Your local Llama model will fully embody this character.',
+              'Characters must be 18+. Childlike traits, school framing, or minor descriptions are strictly rejected.',
             ),
             const SizedBox(height: 24),
-            TextFormField(
-              controller: _nameController,
-              decoration: const InputDecoration(
-                labelText: 'Name: What should I be called?',
-                border: OutlineInputBorder(),
-              ),
-              validator: (val) => val == null || val.trim().isEmpty ? 'Please enter a name' : null,
+            Row(
+              children: [
+                Expanded(
+                  flex: 3,
+                  child: TextFormField(
+                    controller: _nameController,
+                    decoration: const InputDecoration(
+                      labelText: 'Name',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: (val) => val == null || val.trim().isEmpty ? 'Enter name' : null,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  flex: 1,
+                  child: TextFormField(
+                    controller: _ageController,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Age (18+)',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: (val) {
+                      final n = int.tryParse(val ?? '') ?? 0;
+                      if (n < 18) return 'Must be 18+';
+                      return null;
+                    },
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 16),
             TextFormField(
               controller: _appearanceController,
               maxLines: 3,
               decoration: const InputDecoration(
-                labelText: 'Appearance: How do I look? (Detailed visual description for SD image generation)',
+                labelText: 'Appearance (Detailed visual description for SD image generation)',
                 border: OutlineInputBorder(),
                 alignLabelWithHint: true,
               ),
-              validator: (val) => val == null || val.trim().isEmpty ? 'Please describe appearance' : null,
+              validator: (val) => val == null || val.trim().isEmpty ? 'Describe appearance' : null,
             ),
             const SizedBox(height: 16),
             TextFormField(
               controller: _personalityController,
               maxLines: 3,
               decoration: const InputDecoration(
-                labelText: "Personality: What's my personality like? (Traits, tone, quirks)",
+                labelText: 'Personality (Traits, tone, quirks)',
                 border: OutlineInputBorder(),
                 alignLabelWithHint: true,
               ),
-              validator: (val) => val == null || val.trim().isEmpty ? 'Please describe personality' : null,
+              validator: (val) => val == null || val.trim().isEmpty ? 'Describe personality' : null,
             ),
             const SizedBox(height: 16),
             TextFormField(
               controller: _backgroundController,
               maxLines: 3,
               decoration: const InputDecoration(
-                labelText: "Background: What's my history? (Where from, occupation, lore)",
+                labelText: 'Background (History, lore)',
                 border: OutlineInputBorder(),
                 alignLabelWithHint: true,
               ),
-              validator: (val) => val == null || val.trim().isEmpty ? 'Please describe background' : null,
+              validator: (val) => val == null || val.trim().isEmpty ? 'Describe background' : null,
             ),
             const SizedBox(height: 16),
             TextFormField(
               controller: _firstImpressionController,
               maxLines: 2,
               decoration: const InputDecoration(
-                labelText: 'First Impression: How should I introduce myself?',
+                labelText: 'First Impression (Introduction message)',
                 border: OutlineInputBorder(),
                 alignLabelWithHint: true,
               ),
-              validator: (val) => val == null || val.trim().isEmpty ? 'Please enter first impression' : null,
+              validator: (val) => val == null || val.trim().isEmpty ? 'Enter first impression' : null,
             ),
             const SizedBox(height: 16),
             TextFormField(
               controller: _greetingStyleController,
               decoration: const InputDecoration(
-                labelText: 'Greeting Style: How do I greet the user? (Casual, formal, playful, etc.)',
+                labelText: 'Greeting Style',
                 border: OutlineInputBorder(),
               ),
-              validator: (val) => val == null || val.trim().isEmpty ? 'Please specify greeting style' : null,
+              validator: (val) => val == null || val.trim().isEmpty ? 'Specify greeting style' : null,
             ),
             const SizedBox(height: 32),
             SizedBox(
@@ -168,7 +230,7 @@ class _CharacterCreationScreenState extends State<CharacterCreationScreen> {
                 ),
                 onPressed: _saveCharacter,
                 icon: const Icon(Icons.auto_awesome),
-                label: Text(isEditing ? 'Save Changes & Embody' : 'Create & Start Chatting', style: const TextStyle(fontSize: 16)),
+                label: Text(isEditing ? 'Save Changes' : 'Create Character', style: const TextStyle(fontSize: 16)),
               ),
             ),
             const SizedBox(height: 32),

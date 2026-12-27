@@ -36,6 +36,21 @@ class AiCharacter {
     return true;
   }
 
+  static String? getSafetyWarning(String text) {
+    final lower = text.toLowerCase();
+    final forbidden = [
+      'minor', 'child', 'kid', 'school', 'underage', 'baby', 'infant',
+      'toddler', 'student', 'loli', 'shota', 'lolita', 'pedophile', 'nubile',
+      'preteen', 'tween', 'high school', 'middle school', 'elementary'
+    ];
+    for (final word in forbidden) {
+      if (lower.contains(word)) {
+        return 'Warning: Restricted term "$word" detected. Continuing generation/saving.';
+      }
+    }
+    return null;
+  }
+
   Map<String, dynamic> toJson() {
     return {
       'id': id,

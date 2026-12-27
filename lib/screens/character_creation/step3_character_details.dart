@@ -94,9 +94,8 @@ class _Step3CharacterDetailsState extends State<Step3CharacterDetails> {
     final age = int.tryParse(widget.ageController.text.trim()) ?? 18;
     if (age < 18) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Error: Characters must be 18 or older (Age safeguard).'), backgroundColor: Colors.red),
+        const SnackBar(content: Text('Warning: Character is under 18. Saving anyway...'), backgroundColor: Colors.orange),
       );
-      return;
     }
 
     final name = widget.nameController.text.trim();
@@ -107,16 +106,15 @@ class _Step3CharacterDetailsState extends State<Step3CharacterDetails> {
         ? widget.appearanceTags
         : (widget.characterToEdit?.appearance ?? '$name visual appearance');
 
-    if (!AiCharacter.validateSafety(name) ||
-        !AiCharacter.validateSafety(_selectedGender) ||
-        !AiCharacter.validateSafety(appearance) ||
-        !AiCharacter.validateSafety(personality) ||
-        !AiCharacter.validateSafety(background) ||
-        !AiCharacter.validateSafety(firstImpression)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Error: Childlike traits, minor framing, or restricted terms are strictly blocked.'), backgroundColor: Colors.red),
-      );
-      return;
+    final fieldsToCheck = [name, _selectedGender, appearance, personality, background, firstImpression];
+    for (final field in fieldsToCheck) {
+      final warning = AiCharacter.getSafetyWarning(field);
+      if (warning != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(warning), backgroundColor: Colors.orange),
+        );
+        break;
+      }
     }
 
     setState(() {

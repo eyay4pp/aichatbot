@@ -94,14 +94,18 @@ class _Step2WaitImageState extends State<Step2WaitImage> {
       _isCancelled = false;
     });
 
-    // 1. Safety Validation
-    if (widget.description.isNotEmpty && !AiCharacter.validateSafety(widget.description)) {
-      if (!mounted) return;
-      setState(() {
-        _state = _GenerationState.error;
-        _errorMessage = 'Childlike traits, minor framing, or restricted terms are strictly blocked.';
-      });
-      return;
+    // 1. Safety Validation (Warning only, does not block generation)
+    if (widget.description.isNotEmpty) {
+      final warning = AiCharacter.getSafetyWarning(widget.description);
+      if (warning != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(warning), backgroundColor: Colors.orange),
+            );
+          }
+        });
+      }
     }
 
     // 2. Reference image base64 & Interrogate
@@ -132,13 +136,15 @@ class _Step2WaitImageState extends State<Step2WaitImage> {
         if (_isCancelled) return;
 
         if (interrogated.isNotEmpty) {
-          if (!AiCharacter.validateSafety(interrogated)) {
-            if (!mounted) return;
-            setState(() {
-              _state = _GenerationState.error;
-              _errorMessage = 'Interrogated tags contained restricted terms.';
+          final warning = AiCharacter.getSafetyWarning(interrogated);
+          if (warning != null) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Interrogated: $warning'), backgroundColor: Colors.orange),
+                );
+              }
             });
-            return;
           }
           if (userDescription.isNotEmpty) {
             userDescription = '$userDescription, $interrogated';

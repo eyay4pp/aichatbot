@@ -49,16 +49,7 @@ class CharacterService {
   }
 
   Future<bool> addOrUpdateCharacter(AiCharacter character) async {
-    if (character.age < 18) return false;
-    if (!AiCharacter.validateSafety(character.name) ||
-        !AiCharacter.validateSafety(character.gender) ||
-        !AiCharacter.validateSafety(character.appearance) ||
-        !AiCharacter.validateSafety(character.personality) ||
-        !AiCharacter.validateSafety(character.background) ||
-        !AiCharacter.validateSafety(character.firstImpression)) {
-      return false;
-    }
-
+    // Safety and age checks are now non-blocking warnings; generation/saving can continue.
     final chars = await getCharacters();
     final index = chars.indexWhere((c) => c.id == character.id);
     if (index >= 0) {

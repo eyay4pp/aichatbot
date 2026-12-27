@@ -28,6 +28,25 @@ class StableDiffusionApiService {
     }
   }
 
+  Future<String?> autoDiscoverSdIp(int port) async {
+    final subnets = ['192.168.1', '192.168.0', '192.168.43', '10.0.0'];
+    final commonIps = [1, 2, 45, 50, 56, 100, 101, 102, 103, 104, 105, 106, 110, 150, 199];
+
+    for (final subnet in subnets) {
+      for (final i in commonIps) {
+        final ip = '$subnet.$i';
+        try {
+          final url = Uri.parse('http://$ip:$port/sdapi/v1/samplers');
+          final response = await http.get(url).timeout(const Duration(milliseconds: 350));
+          if (response.statusCode == 200) {
+            return ip;
+          }
+        } catch (_) {}
+      }
+    }
+    return null;
+  }
+
   Future<String> generateImage({
     required String sceneTags,
     required ChatSettings settings,

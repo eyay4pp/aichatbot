@@ -38,6 +38,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool? _llamaSuccess;
 
   bool _isTestingSd = false;
+  bool _isAutoDiscoveringSd = false;
   String? _sdTestResult;
   bool? _sdSuccess;
 
@@ -93,12 +94,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _isAutoDiscovering = false;
       if (discoveredIp != null) {
         _hostController.text = discoveredIp;
-        _sdHostController.text = discoveredIp;
         _llamaSuccess = true;
-        _llamaTestResult = 'Auto-discovered Realme AI at $discoveredIp (Applied to both Chat & SD)!';
+        _llamaTestResult = 'Auto-discovered Realme AI at $discoveredIp (Applied to Chat)!';
       } else {
         _llamaSuccess = false;
         _llamaTestResult = 'Could not auto-discover Realme phone. Check Wi-Fi & ensure servers are running.';
+      }
+    });
+  }
+
+  Future<void> _autoDiscoverSd() async {
+    setState(() {
+      _isAutoDiscoveringSd = true;
+      _sdTestResult = 'Scanning local Wi-Fi for Stable Diffusion WebUI (Port 7860)...';
+      _sdSuccess = null;
+    });
+
+    final port = int.tryParse(_sdPortController.text.trim()) ?? 7860;
+    final discoveredIp = await _sdApiService.autoDiscoverSdIp(port);
+
+    if (!mounted) return;
+    setState(() {
+      _isAutoDiscoveringSd = false;
+      if (discoveredIp != null) {
+        _sdHostController.text = discoveredIp;
+        _sdSuccess = true;
+        _sdTestResult = 'Auto-discovered SD WebUI PC at $discoveredIp!';
+      } else {
+        _sdSuccess = false;
+        _sdTestResult = 'Could not auto-discover Stable Diffusion WebUI. Check Wi-Fi & ensure --api --listen is enabled.';
       }
     });
   }
@@ -311,12 +335,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          ElevatedButton.icon(
-            onPressed: _isTestingSd ? null : _testSdConnection,
-            icon: _isTestingSd
-                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.image_search),
-            label: Text(_isTestingSd ? 'Testing SD WebUI...' : 'Test SD WebUI Connection'),
+          Row(
+            children: [
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: _isTestingSd ? null : _testSdConnection,
+                  icon: _isTestingSd
+                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.image_search),
+                  label: Text(_isTestingSd ? 'Testing...' : 'Test SD Connection'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: _isAutoDiscoveringSd ? null : _autoDiscoverSd,
+                  icon: _isAutoDiscoveringSd
+                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.computer),
+                  label: Text(_isAutoDiscoveringSd ? 'Scanning...' : 'Auto-Discover PC IP'),
+                ),
+              ),
+            ],
           ),
           if (_sdTestResult != null) ...[
             const SizedBox(height: 8),

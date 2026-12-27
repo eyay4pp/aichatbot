@@ -111,7 +111,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
 
     final port = int.tryParse(_sdPortController.text.trim()) ?? 7860;
-    final discoveredIp = await _sdApiService.autoDiscoverSdIp(port);
+    final discoveredIp = await _sdApiService.autoDiscoverSdIp(port, knownHostIp: _hostController.text.trim());
 
     if (!mounted) return;
     setState(() {

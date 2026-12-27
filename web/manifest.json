@@ -1,11 +1,11 @@
 {
-    "name": "aichatbot",
-    "short_name": "aichatbot",
+    "name": "AI Chat & Character Studio",
+    "short_name": "AIChat",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "Local Llama and Stable Diffusion AI Companion Studio.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

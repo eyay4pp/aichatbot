@@ -28,16 +28,27 @@ class StableDiffusionApiService {
     }
   }
 
-  Future<String?> autoDiscoverSdIp(int port) async {
-    final subnets = ['192.168.1', '192.168.0', '192.168.43', '10.0.0'];
-    final commonIps = [1, 2, 45, 50, 56, 100, 101, 102, 103, 104, 105, 106, 110, 150, 199];
+  Future<String?> autoDiscoverSdIp(int port, {String? knownHostIp}) async {
+    final Set<String> subnets = {};
+    if (knownHostIp != null && knownHostIp.isNotEmpty) {
+      final parts = knownHostIp.split('.');
+      if (parts.length == 4) {
+        subnets.add('${parts[0]}.${parts[1]}.${parts[2]}');
+      }
+    }
+    subnets.addAll(['192.168.1', '192.168.0', '192.168.43', '10.0.0']);
+
+    final commonIps = [
+      2, 3, 4, 5, 10, 11, 12, 15, 20, 25, 30, 35, 40, 45, 50, 51, 52, 53, 54, 55, 56,
+      60, 70, 80, 90, 100, 101, 102, 103, 104, 105, 106, 110, 120, 130, 140, 150, 199, 200
+    ];
 
     for (final subnet in subnets) {
       for (final i in commonIps) {
         final ip = '$subnet.$i';
         try {
           final url = Uri.parse('http://$ip:$port/sdapi/v1/samplers');
-          final response = await http.get(url).timeout(const Duration(milliseconds: 350));
+          final response = await http.get(url).timeout(const Duration(milliseconds: 300));
           if (response.statusCode == 200) {
             return ip;
           }

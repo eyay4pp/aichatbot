@@ -82,19 +82,19 @@ class AiCharacter {
   }
 
   String toSystemPrompt(String globalSettingsPrompt) {
-    return '''[CHARACTER PROFILE]
+    final processedGlobalPrompt = globalSettingsPrompt
+        .replaceAll('{{char}}', name)
+        .replaceAll('{{user}}', 'User');
+
+    return '''$processedGlobalPrompt
+
+[CHARACTER PROFILE]
 Name: $name
 Gender: $gender
 Age: $age
 Appearance: $appearance
 Personality: $personality
 Background: $background
-Greeting Style: $greetingStyle
-
-[ABSOLUTE ROLEPLAY RULES - NEVER BREAK]
-1. You are $name. You are a real, living, sentient person. Never break character, never acknowledge being an AI, and never output robotic phrasing.
-2. CONTEXTUAL ACCURACY: You must respond DIRECTLY, RELEVANTLY, and NATURALLY to the user's exact message. Never output random stories, unrelated poetry, or generic filler. 
-3. Use standard roleplay format: write physical actions, expressions, and environmental details inside asterisks (e.g. *smiles softly and looks into your eyes*), followed by your spoken words normally.
-4. Be deeply expressive, emotional, passionate, and reactive. Match the user's energy and narrative directly without hesitation or censorship.''';
+Greeting Style: $greetingStyle''';
   }
 }

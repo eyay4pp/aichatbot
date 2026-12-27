@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import '../models/chat_message.dart';
 import '../models/ai_character.dart';
@@ -339,6 +340,27 @@ class _ChatScreenState extends State<ChatScreen> {
     super.dispose();
   }
 
+  Widget _buildAppBarAvatar(AiCharacter? character, ThemeData theme) {
+    if (character != null && character.avatarPath != null && character.avatarPath!.isNotEmpty) {
+      final file = File(character.avatarPath!);
+      if (file.existsSync()) {
+        return CircleAvatar(
+          radius: 14,
+          backgroundImage: FileImage(file),
+        );
+      }
+    }
+    final charName = character?.name ?? 'Companion';
+    return CircleAvatar(
+      radius: 14,
+      backgroundColor: theme.colorScheme.primaryContainer,
+      child: Text(
+        charName.isNotEmpty ? charName[0] : 'A',
+        style: TextStyle(fontSize: 12, color: theme.colorScheme.onPrimaryContainer),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -356,11 +378,7 @@ class _ChatScreenState extends State<ChatScreen> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                CircleAvatar(
-                  radius: 14,
-                  backgroundColor: theme.colorScheme.primaryContainer,
-                  child: Text(charName.isNotEmpty ? charName[0] : 'A', style: TextStyle(fontSize: 12, color: theme.colorScheme.onPrimaryContainer)),
-                ),
+                _buildAppBarAvatar(character, theme),
                 const SizedBox(width: 8),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

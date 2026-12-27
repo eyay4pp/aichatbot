@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/ai_character.dart';
 import 'chat_history_service.dart';
@@ -50,6 +51,7 @@ class CharacterService {
   Future<bool> addOrUpdateCharacter(AiCharacter character) async {
     if (character.age < 18) return false;
     if (!AiCharacter.validateSafety(character.name) ||
+        !AiCharacter.validateSafety(character.gender) ||
         !AiCharacter.validateSafety(character.appearance) ||
         !AiCharacter.validateSafety(character.personality) ||
         !AiCharacter.validateSafety(character.background) ||
@@ -71,6 +73,21 @@ class CharacterService {
   Future<void> deleteCharacter(String id) async {
     var chars = await getCharacters();
     if (chars.length <= 1) return;
+
+    final charToDelete = chars.firstWhere(
+      (c) => c.id == id,
+      orElse: () => AiCharacter(id: '', name: '', age: 0, appearance: '', personality: '', background: '', firstImpression: ''),
+    );
+
+    if (charToDelete.id.isNotEmpty && charToDelete.avatarPath != null && charToDelete.avatarPath!.isNotEmpty) {
+      try {
+        final file = File(charToDelete.avatarPath!);
+        if (await file.exists()) {
+          await file.delete();
+        }
+      } catch (_) {}
+    }
+
     chars.removeWhere((c) => c.id == id);
     await saveCharacters(chars);
     await _historyService.clearHistory(id);
@@ -81,11 +98,12 @@ class CharacterService {
       id: 'default_luna',
       name: 'Luna',
       age: 25,
+      gender: 'Female',
       appearance: 'Silver hair, expressive amber eyes, wearing casual futuristic attire.',
       personality: 'Witty, deeply curious, highly analytical, and warm.',
       background: 'An advanced digital companion residing on your local network node.',
       firstImpression: 'Hello there! I am Luna. What shall we explore or create together today?',
-      greetingStyle: 'Warm and intellectual',
+      greetingStyle: 'Natural',
     );
   }
 }

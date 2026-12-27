@@ -2,21 +2,25 @@ class AiCharacter {
   final String id;
   String name;
   int age;
+  String gender;
   String appearance;
   String personality;
   String background;
   String firstImpression;
   String greetingStyle;
+  String? avatarPath;
 
   AiCharacter({
     required this.id,
     required this.name,
     required this.age,
+    this.gender = 'Female',
     required this.appearance,
     required this.personality,
     required this.background,
     required this.firstImpression,
-    required this.greetingStyle,
+    this.greetingStyle = 'Natural',
+    this.avatarPath,
   });
 
   static bool validateSafety(String text) {
@@ -37,11 +41,13 @@ class AiCharacter {
       'id': id,
       'name': name,
       'age': age,
+      'gender': gender,
       'appearance': appearance,
       'personality': personality,
       'background': background,
       'firstImpression': firstImpression,
       'greetingStyle': greetingStyle,
+      'avatarPath': avatarPath,
     };
   }
 
@@ -50,17 +56,20 @@ class AiCharacter {
       id: json['id'] ?? DateTime.now().millisecondsSinceEpoch.toString(),
       name: json['name'] ?? 'Luna',
       age: json['age'] ?? 25,
+      gender: json['gender'] ?? 'Female',
       appearance: json['appearance'] ?? 'Silver hair, expressive amber eyes, wearing casual futuristic attire.',
       personality: json['personality'] ?? 'Witty, deeply curious, highly analytical, and warm.',
       background: json['background'] ?? 'An advanced digital companion residing on your local network node.',
       firstImpression: json['firstImpression'] ?? 'Hello there! I am Luna. What shall we explore or create together today?',
-      greetingStyle: json['greetingStyle'] ?? 'Warm and intellectual',
+      greetingStyle: json['greetingStyle'] ?? 'Natural',
+      avatarPath: json['avatarPath'],
     );
   }
 
   String toSystemPrompt(String globalSettingsPrompt) {
     return '''[CHARACTER PROFILE]
 Name: $name
+Gender: $gender
 Age: $age
 Appearance: $appearance
 Personality: $personality

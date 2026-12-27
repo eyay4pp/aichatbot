@@ -1,6 +1,11 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:image_picker/image_picker.dart';
 import '../models/ai_character.dart';
-import '../services/character_service.dart';
+import '../models/chat_settings.dart';
+import '../services/settings_service.dart';
+import 'character_creation/step1_describe_image.dart';
+import 'character_creation/step2_wait_image.dart';
+import 'character_creation/step3_character_details.dart';
 
 class CharacterCreationScreen extends StatefulWidget {
   final AiCharacter? characterToEdit;
@@ -12,231 +17,289 @@ class CharacterCreationScreen extends StatefulWidget {
 }
 
 class _CharacterCreationScreenState extends State<CharacterCreationScreen> {
-  final _formKey = GlobalKey<FormState>();
+  int _currentStep = 1;
+
+  // Step 1 state
+  XFile? _referenceImage;
+  String? _selectedGender;
+  final TextEditingController _imageDescriptionController = TextEditingController();
+  final Set<String> _selectedStyleIds = {};
+
+  // Step 2 & 3 state
+  String? _selectedAvatarBase64;
+  String? _uploadedAvatarFilePath;
+  String _appearanceTags = '';
+
+  // Step 3 state controllers
   late TextEditingController _nameController;
   late TextEditingController _ageController;
-  late TextEditingController _appearanceController;
+  late TextEditingController _introController;
   late TextEditingController _personalityController;
-  late TextEditingController _backgroundController;
-  late TextEditingController _firstImpressionController;
-  late TextEditingController _greetingStyleController;
+  late TextEditingController _welcomeMessageController;
 
-  final CharacterService _characterService = CharacterService();
+  ChatSettings _settings = ChatSettings.defaults();
+  final SettingsService _settingsService = SettingsService();
+  final ImagePicker _picker = ImagePicker();
 
   @override
   void initState() {
     super.initState();
+    _loadSettings();
+
     final c = widget.characterToEdit;
-    _nameController = TextEditingController(text: c?.name ?? '');
-    _ageController = TextEditingController(text: c != null ? c.age.toString() : '25');
-    _appearanceController = TextEditingController(text: c?.appearance ?? '');
-    _personalityController = TextEditingController(text: c?.personality ?? '');
-    _backgroundController = TextEditingController(text: c?.background ?? '');
-    _firstImpressionController = TextEditingController(text: c?.firstImpression ?? '');
-    _greetingStyleController = TextEditingController(text: c?.greetingStyle ?? '');
+    if (c != null) {
+      _currentStep = 3;
+      _selectedGender = c.gender;
+      _appearanceTags = c.appearance;
+      _nameController = TextEditingController(text: c.name);
+      _ageController = TextEditingController(text: c.age.toString());
+      _introController = TextEditingController(text: c.background);
+      _personalityController = TextEditingController(text: c.personality);
+      _welcomeMessageController = TextEditingController(text: c.firstImpression);
+    } else {
+      _nameController = TextEditingController();
+      _ageController = TextEditingController(text: '25');
+      _introController = TextEditingController();
+      _personalityController = TextEditingController();
+      _welcomeMessageController = TextEditingController();
+    }
+  }
+
+  Future<void> _loadSettings() async {
+    final s = await _settingsService.loadSettings();
+    if (mounted) {
+      setState(() {
+        _settings = s;
+      });
+    }
   }
 
   @override
   void dispose() {
+    _imageDescriptionController.dispose();
     _nameController.dispose();
     _ageController.dispose();
-    _appearanceController.dispose();
+    _introController.dispose();
     _personalityController.dispose();
-    _backgroundController.dispose();
-    _firstImpressionController.dispose();
-    _greetingStyleController.dispose();
+    _welcomeMessageController.dispose();
     super.dispose();
   }
 
-  void _saveCharacter() async {
-    if (!_formKey.currentState!.validate()) return;
+  bool _hasUnsavedChanges() {
+    if (widget.characterToEdit != null) return true;
+    return _selectedGender != null ||
+        _imageDescriptionController.text.isNotEmpty ||
+        _referenceImage != null ||
+        _selectedStyleIds.isNotEmpty ||
+        _nameController.text.isNotEmpty ||
+        _introController.text.isNotEmpty;
+  }
 
-    final age = int.tryParse(_ageController.text.trim()) ?? 18;
-    if (age < 18) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Error: Characters must be 18 or older (Age safeguard).'), backgroundColor: Colors.red),
-      );
-      return;
+  Future<bool> _onWillPop() async {
+    if (_currentStep == 2) {
+      // Step 2 handles cancel via interrupt
+      setState(() {
+        _currentStep = 1;
+      });
+      return false;
     }
 
-    final name = _nameController.text.trim();
-    final appearance = _appearanceController.text.trim();
-    final personality = _personalityController.text.trim();
-    final background = _backgroundController.text.trim();
-    final firstImpression = _firstImpressionController.text.trim();
-    final greetingStyle = _greetingStyleController.text.trim();
-
-    if (!AiCharacter.validateSafety(name) ||
-        !AiCharacter.validateSafety(appearance) ||
-        !AiCharacter.validateSafety(personality) ||
-        !AiCharacter.validateSafety(background) ||
-        !AiCharacter.validateSafety(firstImpression)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Error: Childlike traits, minor framing, or restricted terms are strictly blocked.'), backgroundColor: Colors.red),
-      );
-      return;
+    if (_currentStep == 3 && widget.characterToEdit == null) {
+      setState(() {
+        _currentStep = 1;
+      });
+      return false;
     }
 
-    final id = widget.characterToEdit?.id ?? DateTime.now().millisecondsSinceEpoch.toString();
-    final character = AiCharacter(
-      id: id,
-      name: name,
-      age: age,
-      appearance: appearance,
-      personality: personality,
-      background: background,
-      firstImpression: firstImpression,
-      greetingStyle: greetingStyle,
+    if (!_hasUnsavedChanges()) return true;
+
+    final shouldLeave = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: const Color(0xFF1E1E1E),
+        title: const Text('Discard Creation?', style: TextStyle(color: Colors.white)),
+        content: const Text(
+          'Are you sure you want to exit? Unsaved character information will be lost.',
+          style: TextStyle(color: Colors.grey),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel', style: TextStyle(color: Colors.grey)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Discard', style: TextStyle(color: Colors.redAccent)),
+          ),
+        ],
+      ),
     );
 
-    final success = await _characterService.addOrUpdateCharacter(character);
-    if (!success) {
+    return shouldLeave ?? false;
+  }
+
+  void _pickReferenceImage() async {
+    try {
+      final picked = await _picker.pickImage(source: ImageSource.gallery);
+      if (picked != null && mounted) {
+        setState(() {
+          _referenceImage = picked;
+        });
+      }
+    } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Failed to save character. Check age (18+) and content safety.'), backgroundColor: Colors.red),
+        SnackBar(content: Text('Failed to pick reference image: $e'), backgroundColor: Colors.red),
       );
-      return;
     }
+  }
 
-    await _characterService.setActiveCharacterId(id);
-
-    if (mounted) {
-      Navigator.of(context).pop(character);
+  void _uploadOwnImage() async {
+    try {
+      final picked = await _picker.pickImage(source: ImageSource.gallery);
+      if (picked != null && mounted) {
+        setState(() {
+          _uploadedAvatarFilePath = picked.path;
+          _selectedAvatarBase64 = null;
+          _currentStep = 3;
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to upload image: $e'), backgroundColor: Colors.red),
+      );
     }
+  }
+
+  void _toggleStyle(String styleId) {
+    setState(() {
+      if (_selectedStyleIds.contains(styleId)) {
+        _selectedStyleIds.remove(styleId);
+      } else {
+        if (_selectedStyleIds.length < 4) {
+          _selectedStyleIds.add(styleId);
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('You can select up to 4 styles.')),
+          );
+        }
+      }
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final isEditing = widget.characterToEdit != null;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(isEditing ? 'Edit AI Character' : 'Create Custom AI Character'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.check),
-            onPressed: _saveCharacter,
-            tooltip: 'Save Character',
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (didPop) return;
+        final pop = await _onWillPop();
+        if (pop && context.mounted) {
+          Navigator.of(context).pop();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        appBar: AppBar(
+          backgroundColor: Colors.black,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back, color: Colors.white),
+            onPressed: () async {
+              final pop = await _onWillPop();
+              if (pop && context.mounted) {
+                Navigator.of(context).pop();
+              }
+            },
           ),
-        ],
-      ),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Text(
-              'Define Your AI Companion (18+ Adult Only)',
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Characters must be 18+. Childlike traits, school framing, or minor descriptions are strictly rejected.',
-            ),
-            const SizedBox(height: 24),
-            Row(
-              children: [
-                Expanded(
-                  flex: 3,
-                  child: TextFormField(
-                    controller: _nameController,
-                    decoration: const InputDecoration(
-                      labelText: 'Name',
-                      border: OutlineInputBorder(),
-                    ),
-                    validator: (val) => val == null || val.trim().isEmpty ? 'Enter name' : null,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  flex: 1,
-                  child: TextFormField(
-                    controller: _ageController,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Age (18+)',
-                      border: OutlineInputBorder(),
-                    ),
-                    validator: (val) {
-                      final n = int.tryParse(val ?? '') ?? 0;
-                      if (n < 18) return 'Must be 18+';
-                      return null;
-                    },
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: _appearanceController,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: 'Appearance (Detailed visual description for SD image generation)',
-                border: OutlineInputBorder(),
-                alignLabelWithHint: true,
-              ),
-              validator: (val) => val == null || val.trim().isEmpty ? 'Describe appearance' : null,
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: _personalityController,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: 'Personality (Traits, tone, quirks)',
-                border: OutlineInputBorder(),
-                alignLabelWithHint: true,
-              ),
-              validator: (val) => val == null || val.trim().isEmpty ? 'Describe personality' : null,
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: _backgroundController,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: 'Background (History, lore)',
-                border: OutlineInputBorder(),
-                alignLabelWithHint: true,
-              ),
-              validator: (val) => val == null || val.trim().isEmpty ? 'Describe background' : null,
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: _firstImpressionController,
-              maxLines: 2,
-              decoration: const InputDecoration(
-                labelText: 'First Impression (Introduction message)',
-                border: OutlineInputBorder(),
-                alignLabelWithHint: true,
-              ),
-              validator: (val) => val == null || val.trim().isEmpty ? 'Enter first impression' : null,
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: _greetingStyleController,
-              decoration: const InputDecoration(
-                labelText: 'Greeting Style',
-                border: OutlineInputBorder(),
-              ),
-              validator: (val) => val == null || val.trim().isEmpty ? 'Specify greeting style' : null,
-            ),
-            const SizedBox(height: 32),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Theme.of(context).colorScheme.primary,
-                  foregroundColor: Theme.of(context).colorScheme.onPrimary,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                ),
-                onPressed: _saveCharacter,
-                icon: const Icon(Icons.auto_awesome),
-                label: Text(isEditing ? 'Save Changes' : 'Create Character', style: const TextStyle(fontSize: 16)),
-              ),
-            ),
-            const SizedBox(height: 32),
-          ],
+          title: Text(
+            isEditing ? 'Edit Character' : 'Create Character',
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+          ),
         ),
+        body: _buildCurrentStepView(),
       ),
     );
+  }
+
+  Widget _buildCurrentStepView() {
+    switch (_currentStep) {
+      case 1:
+        return Step1DescribeImage(
+          referenceImage: _referenceImage,
+          selectedGender: _selectedGender,
+          descriptionController: _imageDescriptionController,
+          selectedStyleIds: _selectedStyleIds,
+          onPickReferenceImage: _pickReferenceImage,
+          onRemoveReferenceImage: () {
+            setState(() {
+              _referenceImage = null;
+            });
+          },
+          onGenderSelected: (gender) {
+            setState(() {
+              _selectedGender = gender;
+            });
+          },
+          onToggleStyle: _toggleStyle,
+          onUploadOwnImage: _uploadOwnImage,
+          onGenerate: () {
+            setState(() {
+              _currentStep = 2;
+            });
+          },
+        );
+
+      case 2:
+        return Step2WaitImage(
+          settings: _settings,
+          gender: _selectedGender ?? 'Female',
+          description: _imageDescriptionController.text,
+          referenceImage: _referenceImage,
+          selectedStyleIds: _selectedStyleIds,
+          onCancel: () {
+            setState(() {
+              _currentStep = 1;
+            });
+          },
+          onContinue: (imageBase64, appearance) {
+            setState(() {
+              _selectedAvatarBase64 = imageBase64;
+              _uploadedAvatarFilePath = null;
+              _appearanceTags = appearance;
+              _currentStep = 3;
+            });
+          },
+        );
+
+      case 3:
+        return Step3CharacterDetails(
+          characterToEdit: widget.characterToEdit,
+          avatarBase64: _selectedAvatarBase64,
+          avatarFilePath: _uploadedAvatarFilePath,
+          initialGender: _selectedGender ?? 'Female',
+          appearanceTags: _appearanceTags,
+          nameController: _nameController,
+          ageController: _ageController,
+          introController: _introController,
+          personalityController: _personalityController,
+          welcomeMessageController: _welcomeMessageController,
+          onEditAvatar: () {
+            setState(() {
+              _currentStep = 1;
+            });
+          },
+          onSaveSuccess: (savedChar) {
+            Navigator.of(context).pop(savedChar);
+          },
+        );
+
+      default:
+        return Container();
+    }
   }
 }

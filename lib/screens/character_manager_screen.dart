@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import '../models/ai_character.dart';
 import '../services/character_service.dart';
@@ -66,10 +67,27 @@ class _CharacterManagerScreenState extends State<CharacterManagerScreen> {
     MainNavigationScreen.of(context)?.switchToTab(0);
   }
 
+  Widget _buildAvatar(AiCharacter char, bool isActive, ThemeData theme) {
+    if (char.avatarPath != null && char.avatarPath!.isNotEmpty) {
+      final file = File(char.avatarPath!);
+      if (file.existsSync()) {
+        return CircleAvatar(
+          backgroundImage: FileImage(file),
+        );
+      }
+    }
+    return CircleAvatar(
+      backgroundColor: isActive ? theme.colorScheme.primary : theme.colorScheme.surfaceContainerHighest,
+      foregroundColor: isActive ? theme.colorScheme.onPrimary : theme.colorScheme.onSurfaceVariant,
+      child: Text(char.name.isNotEmpty ? char.name[0].toUpperCase() : 'AI'),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final characters = widget.appState.characters;
     final activeChar = widget.appState.activeCharacter;
+    final theme = Theme.of(context);
 
     return Scaffold(
       appBar: AppBar(
@@ -94,18 +112,14 @@ class _CharacterManagerScreenState extends State<CharacterManagerScreen> {
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
               side: BorderSide(
-                color: isActive ? Theme.of(context).colorScheme.primary : Colors.transparent,
+                color: isActive ? theme.colorScheme.primary : Colors.transparent,
                 width: 2,
               ),
             ),
             margin: const EdgeInsets.symmetric(vertical: 8),
             child: ListTile(
               contentPadding: const EdgeInsets.all(16),
-              leading: CircleAvatar(
-                backgroundColor: isActive ? Theme.of(context).colorScheme.primary : Theme.of(context).colorScheme.surfaceContainerHighest,
-                foregroundColor: isActive ? Theme.of(context).colorScheme.onPrimary : Theme.of(context).colorScheme.onSurfaceVariant,
-                child: Text(char.name.isNotEmpty ? char.name[0].toUpperCase() : 'AI'),
-              ),
+              leading: _buildAvatar(char, isActive, theme),
               title: Row(
                 children: [
                   Text(char.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
